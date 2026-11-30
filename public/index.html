@@ -430,6 +430,35 @@
             .outrep-grid { grid-template-columns: 1fr; }
             .outrep-kpi-grid { grid-template-columns: repeat(2, 1fr); }
         }
+        .sidebar-count-badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 22px; height: 20px; padding: 0 7px; border-radius: 99px;
+            font-size: 0.72rem; font-weight: 700; background: #E2E8F0; color: #334155;
+        }
+        .sidebar-count-badge.danger { background: #FEE2E2; color: #B91C1C; }
+        .human-alert-card {
+            background: #FFFFFF; border: 1px solid #FECACA; border-left: 4px solid #DC2626;
+            border-radius: 10px; padding: 10px 11px; margin-bottom: 8px; cursor: pointer;
+            transition: all 0.16s; box-shadow: 0 1px 3px rgba(15,23,42,0.04);
+        }
+        .human-alert-card.urgent { background: #FFF5F5; border-color: #FCA5A5; }
+        .human-alert-card:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(220,38,38,0.09); }
+        .human-alert-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+        .human-alert-name { font-weight: 700; font-size: 0.84rem; color: var(--primary); line-height: 1.25; }
+        .human-alert-reason { font-size: 0.76rem; color: #991B1B; margin-top: 4px; line-height: 1.3; font-weight: 500; }
+        .human-alert-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 5px; font-size: 0.7rem; color: var(--text-muted); }
+        .btn-quick-resolve {
+            border: 1px solid #BBF7D0; background: #ECFDF5; color: #15803D; border-radius: 7px;
+            width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+            cursor: pointer; flex-shrink: 0; font-size: 0.78rem; transition: all 0.15s;
+        }
+        .btn-quick-resolve:hover { background: #16A34A; color: white; border-color: #16A34A; }
+        .sidebar-more-btn {
+            width: 100%; margin-top: 6px; padding: 7px 10px; border-radius: 8px;
+            border: 1px dashed #CBD5E1; background: #F8FAFC; color: #475569;
+            font-size: 0.77rem; font-weight: 600; cursor: pointer; transition: all 0.15s;
+        }
+        .sidebar-more-btn:hover { background: #EFF6FF; color: #1D4ED8; border-color: #93C5FD; }
         @media (max-width: 900px) {
             .outside-kpi-grid { grid-template-columns: repeat(2, 1fr); }
         }
@@ -526,22 +555,33 @@
             </div>
 
             <div class="waitlist-section">
-                <div class="section-title">
-                    <span style="color: var(--danger);"><i class="fa-solid fa-bell"></i> Alertas para Hoy</span>
+                <div class="section-title" style="display:flex; align-items:center; justify-content:space-between;">
+                    <span style="color: var(--danger);"><i class="fa-solid fa-triangle-exclamation"></i> Requieren Atención</span>
+                    <span id="badge-human-count" class="sidebar-count-badge danger">0</span>
+                </div>
+                <div id="human-alerts-list">
+                    <!-- Llenado por JS -->
+                </div>
+
+                <div class="section-title" style="margin-top: 22px; display:flex; align-items:center; justify-content:space-between;">
+                    <span><i class="fa-solid fa-bell" style="color: var(--warning);"></i> Alertas para Hoy</span>
+                    <span id="badge-today-count" class="sidebar-count-badge">0</span>
                 </div>
                 <div id="alert-list">
                     <!-- Llenado por JS -->
                 </div>
                 
-                <div class="section-title" style="margin-top: 30px;">
+                <div class="section-title" style="margin-top: 22px; display:flex; align-items:center; justify-content:space-between;">
                     <span><i class="fa-regular fa-calendar-days"></i> Próximas Alertas</span>
+                    <span id="badge-upcoming-count" class="sidebar-count-badge">0</span>
                 </div>
                 <div id="upcoming-alert-list">
                     <!-- Llenado por JS -->
                 </div>
 
-                <div class="section-title" style="margin-top: 30px;">
+                <div class="section-title" style="margin-top: 22px; display:flex; align-items:center; justify-content:space-between;">
                     <span><i class="fa-solid fa-inbox"></i> Sin Agendar</span>
+                    <span id="badge-waitlist-count" class="sidebar-count-badge">0</span>
                 </div>
                 <div id="waitlist-list">
                     <!-- Llenado por JS -->
@@ -1287,7 +1327,12 @@
         <div class="modal-content">
             <div class="modal-header">
                 <div class="modal-title"><i class="fa-solid fa-clipboard-user"></i> Expediente Clínico</div>
-                <button class="close-btn" onclick="closeModal()"><i class="fa-solid fa-xmark"></i></button>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <a id="modal-wa-link" class="btn-wa-mini" href="#" target="_blank" rel="noopener" style="display: none; padding: 6px 12px; font-size: 0.82rem;">
+                        <i class="fa-brands fa-whatsapp"></i> Abrir WhatsApp
+                    </a>
+                    <button class="close-btn" onclick="closeModal()"><i class="fa-solid fa-xmark"></i></button>
+                </div>
             </div>
             
             <div class="modal-body">
@@ -1860,7 +1905,7 @@
             if (fFuente !== 'todas') {
                 filtered = filtered.filter(l => {
                     const f = (l.Fuente || '').toLowerCase();
-                    if (fFuente === 'publicidad') return f.includes('instagram') || f.includes('facebook') || f.includes('meta') || f.includes('ads');
+                    if (fFuente === 'publicidad') return f.includes('instagram') || f.includes('facebook') || f.includes('meta') || f.includes('ads') || f.includes('campaña') || f.includes('campana') || f.includes('anuncio');
                     if (fFuente === 'instagram') return f.includes('instagram');
                     if (fFuente === 'facebook') return f.includes('facebook');
                     if (fFuente === 'organico') return f.includes('organico') || f.includes('whatsapp') || f === '' || f === 'orgánico';
@@ -1878,7 +1923,7 @@
             let countTibioCaliente = 0;
 
             // --- CONTADORES PUBLICIDAD ---
-            let adsIG = 0, adsFB = 0, adsIGCitas = 0, adsFBCitas = 0, adsCalientes = 0;
+            let adsIG = 0, adsFB = 0, adsOtherCamp = 0, adsIGCitas = 0, adsFBCitas = 0, adsOtherCampCitas = 0, adsCalientes = 0;
             let adsTibioCaliente = 0, adsTibioCalienteCitas = 0;
             
             // --- CONTADORES TEMPERATURA ---
@@ -1893,7 +1938,8 @@
                 const f = (l.Fuente || '').toLowerCase();
                 const isIG = f.includes('instagram');
                 const isFB = f.includes('facebook');
-                const isAd = isIG || isFB || f.includes('meta') || f.includes('ads');
+                const isCampOther = !isIG && !isFB && (f.includes('meta') || f.includes('ads') || f.includes('campaña') || f.includes('campana') || f.includes('anuncio'));
+                const isAd = isIG || isFB || isCampOther;
                 const tieneCita = l.Dia_Cita && l.Dia_Cita.trim() !== '' && l.Hora_Cita && l.Hora_Cita.trim() !== '';
 
                 // Conteo por fuente (sin TikTok)
@@ -1917,7 +1963,7 @@
                     countTibioCaliente++;
                 }
 
-                // Publicidad detallada
+                // Publicidad detallada (incluye Campañas Valencia/Caracas y Meta)
                 if (isIG) {
                     adsIG++;
                     if (tieneCita) adsIGCitas++;
@@ -1925,6 +1971,10 @@
                 if (isFB) {
                     adsFB++;
                     if (tieneCita) adsFBCitas++;
+                }
+                if (isCampOther) {
+                    adsOtherCamp++;
+                    if (tieneCita) adsOtherCampCitas++;
                 }
                 if (isAd && temp === 'caliente') adsCalientes++;
                 if (isAd && (temp === 'tibio' || temp === 'caliente')) {
@@ -1948,7 +1998,7 @@
                     if (tieneCita && f !== 'manual') {
                         botCitas++;
                     }
-                    if (l.Conversacion_Abierta === true || (l.requiere_asistencia_humana && String(l.requiere_asistencia_humana).trim() !== '' && String(l.requiere_asistencia_humana).toLowerCase() !== 'false')) {
+                    if (l.Conversacion_Abierta === true || Boolean(classifyHumanAlert(l))) {
                         botTransferidos++;
                     }
                 }
@@ -1965,8 +2015,8 @@
             document.getElementById('rep-manual').innerText = countManual;
 
             // --- ACTUALIZAR DOM: Publicidad ---
-            const adsTotal = adsIG + adsFB;
-            const adsTotalCitas = adsIGCitas + adsFBCitas;
+            const adsTotal = adsIG + adsFB + adsOtherCamp;
+            const adsTotalCitas = adsIGCitas + adsFBCitas + adsOtherCampCitas;
             
             document.getElementById('rep-ads-ig').innerText = adsIG;
             document.getElementById('rep-ads-ig-citas').innerText = adsIGCitas + ' agendaron';
@@ -2379,6 +2429,146 @@
         }
 
         let outsideLeadsCache = [];
+        let sidebarState = {
+            humanRecent: [],
+            humanOlder: [],
+            showOlderHuman: false,
+            humanOlderLimit: 15,
+            todayItems: [],
+            todayLimit: 12,
+            upcomingItems: [],
+            upcomingLimit: 8,
+            waitlistItems: [],
+            waitlistLimit: 15
+        };
+
+        function classifyHumanAlert(row) {
+            const raw = (row && row.requiere_asistencia_humana ? String(row.requiere_asistencia_humana) : '').trim();
+            if (!raw) return null;
+            const low = normalizeTextSimple(raw);
+            if (['no', 'false', 'falso', 'ninguna', 'ninguno', 'n/a', 'na', '-', 'null', 'none'].includes(low)) return null;
+            if (/(error de conexion|cuota ia|fallback aplicado|respuesta de ia vacia|intento de agendamiento sin nombre|intento de agendamiento en fecha pasada|alucinacion de ia|horario no permitido|hora \d{2}:\d{2} no disponible|fecha \d{4}-\d{2}-\d{2} no disponible|no laborable|error al enviar respuesta)/.test(low)) {
+                return null;
+            }
+            const refIso = row.Ultima_Interaccion || row.created_at || '';
+            const ageDays = refIso ? (Date.now() - new Date(refIso).getTime()) / 86400000 : 999;
+            const label = low === 'si' ? 'Requiere revisión manual' : raw;
+            const isUrgent = /(pago|zelle|comprobante|puerta|acuerdo directo|fuera de horario|cita especial|sin cita|urgenc|dolor|trombo|ulcera|sangr|cirug|operac)/.test(low);
+            return { label, ageDays, isRecent: ageDays <= 14, isUrgent };
+        }
+
+        async function quickResolveHumanAlert(ev, id) {
+            if (ev) ev.stopPropagation();
+            if (!id) return;
+            const btn = ev && ev.currentTarget ? ev.currentTarget : null;
+            if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>'; }
+            try {
+                const res = await fetch('/api/update', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id, requiere_asistencia_humana: '' })
+                });
+                const resData = await res.json();
+                if (!res.ok || !resData.success) throw new Error(resData.error || 'Error');
+                const target = localData.find(p => p.id === id);
+                if (target) target.requiere_asistencia_humana = '';
+                renderUI();
+            } catch (e) {
+                console.error('Error resolviendo alerta:', e);
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-check"></i>'; }
+                alert('No se pudo marcar como resuelta. Intenta desde el expediente.');
+            }
+        }
+
+        function buildHumanAlertCardHtml(item) {
+            const { row, alertInfo, fPhone, region } = item;
+            const cityTag = (region !== 'maracay' && (row.Ciudad || '')) ? ` · ${escapeHtmlSafe(row.Ciudad)}` : '';
+            const dateHtml = formatShortCaracasDate(row.Ultima_Interaccion || row.created_at);
+            const reasonShort = alertInfo.label.length > 78 ? alertInfo.label.slice(0, 78) + '...' : alertInfo.label;
+            return `
+                <div class="human-alert-card ${alertInfo.isUrgent ? 'urgent' : ''}" onclick="openModal('${row.id}')">
+                    <div class="human-alert-top">
+                        <div class="human-alert-name">${escapeHtmlSafe(row.Nombre || 'Sin Nombre')}${cityTag}</div>
+                        <button type="button" class="btn-quick-resolve" title="Marcar como atendida" onclick="quickResolveHumanAlert(event, '${row.id}')">
+                            <i class="fa-solid fa-check"></i>
+                        </button>
+                    </div>
+                    <div class="human-alert-reason" title="${escapeHtmlSafe(alertInfo.label)}">${escapeHtmlSafe(reasonShort)}</div>
+                    <div class="human-alert-meta">
+                        <span>${escapeHtmlSafe(fPhone)}</span>
+                        <span>${dateHtml || ''}</span>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderSidebarLists() {
+            const humanEl = document.getElementById('human-alerts-list');
+            const alertEl = document.getElementById('alert-list');
+            const upEl = document.getElementById('upcoming-alert-list');
+            const waitEl = document.getElementById('waitlist-list');
+
+            const bHuman = document.getElementById('badge-human-count');
+            const bToday = document.getElementById('badge-today-count');
+            const bUp = document.getElementById('badge-upcoming-count');
+            const bWait = document.getElementById('badge-waitlist-count');
+
+            if (bHuman) {
+                bHuman.innerText = sidebarState.humanRecent.length;
+                bHuman.className = sidebarState.humanRecent.length > 0 ? 'sidebar-count-badge danger' : 'sidebar-count-badge';
+            }
+            if (bToday) bToday.innerText = sidebarState.todayItems.length;
+            if (bUp) bUp.innerText = sidebarState.upcomingItems.length;
+            if (bWait) bWait.innerText = sidebarState.waitlistItems.length;
+
+            if (humanEl) {
+                let hHtml = sidebarState.humanRecent.map(buildHumanAlertCardHtml).join('');
+                if (sidebarState.humanRecent.length === 0) {
+                    hHtml = '<p style="text-align: center; color: #059669; font-size: 0.8rem; margin: 8px 0 4px; font-weight: 600;"><i class="fa-solid fa-circle-check"></i> Sin avisos pendientes</p>';
+                }
+                if (sidebarState.humanOlder.length > 0) {
+                    if (sidebarState.showOlderHuman) {
+                        const oldSlice = sidebarState.humanOlder.slice(0, sidebarState.humanOlderLimit);
+                        hHtml += `<div style="font-size:0.7rem; color:var(--text-muted); margin:10px 0 6px; font-weight:600; text-transform:uppercase;">Anteriores (+14 días)</div>`;
+                        hHtml += oldSlice.map(buildHumanAlertCardHtml).join('');
+                        if (sidebarState.humanOlder.length > sidebarState.humanOlderLimit) {
+                            hHtml += `<button type="button" class="sidebar-more-btn" onclick="sidebarState.humanOlderLimit += 15; renderSidebarLists();">Ver más anteriores (${oldSlice.length} de ${sidebarState.humanOlder.length})</button>`;
+                        }
+                        hHtml += `<button type="button" class="sidebar-more-btn" onclick="sidebarState.showOlderHuman=false; renderSidebarLists();">Ocultar anteriores</button>`;
+                    } else {
+                        hHtml += `<button type="button" class="sidebar-more-btn" onclick="sidebarState.showOlderHuman=true; renderSidebarLists();">Ver anteriores (+14 días: ${sidebarState.humanOlder.length})</button>`;
+                    }
+                }
+                humanEl.innerHTML = hHtml;
+            }
+
+            if (alertEl) {
+                const slice = sidebarState.todayItems.slice(0, sidebarState.todayLimit);
+                let html = slice.join('');
+                if (sidebarState.todayItems.length > sidebarState.todayLimit) {
+                    html += `<button type="button" class="sidebar-more-btn" onclick="sidebarState.todayLimit += 15; renderSidebarLists();">Ver más (${slice.length} de ${sidebarState.todayItems.length})</button>`;
+                }
+                alertEl.innerHTML = html || '<p style="text-align: center; color: var(--text-muted); font-size: 0.82rem; margin: 10px 0;">Todo al día</p>';
+            }
+
+            if (upEl) {
+                const slice = sidebarState.upcomingItems.slice(0, sidebarState.upcomingLimit);
+                let html = slice.join('');
+                if (sidebarState.upcomingItems.length > sidebarState.upcomingLimit) {
+                    html += `<button type="button" class="sidebar-more-btn" onclick="sidebarState.upcomingLimit += 15; renderSidebarLists();">Ver más (${slice.length} de ${sidebarState.upcomingItems.length})</button>`;
+                }
+                upEl.innerHTML = html || '<p style="text-align: center; color: var(--text-muted); font-size: 0.82rem; margin: 10px 0;">Sin próximas</p>';
+            }
+
+            if (waitEl) {
+                const slice = sidebarState.waitlistItems.slice(0, sidebarState.waitlistLimit);
+                let html = slice.join('');
+                if (sidebarState.waitlistItems.length > sidebarState.waitlistLimit) {
+                    html += `<button type="button" class="sidebar-more-btn" onclick="sidebarState.waitlistLimit += 20; renderSidebarLists();">Ver más (${slice.length} de ${sidebarState.waitlistItems.length})</button>`;
+                }
+                waitEl.innerHTML = html || '<p style="text-align: center; color: var(--text-muted); font-size: 0.82rem; margin: 10px 0;">Bandeja limpia</p>';
+            }
+        }
 
         function renderUI() {
             leadsData = localData;
@@ -2424,9 +2614,11 @@
             
             // Accumulate ALL HTML (including calendar) to reduce DOM reflows
             let tbodyHTML = '';
-            let waitlistHTML = '';
-            let alertlistHTML = '';
-            let upcominglistHTML = '';
+            const humanRecentItems = [];
+            const humanOlderItems = [];
+            const todayPillItems = [];
+            const upcomingPillItems = [];
+            const waitlistPillItems = [];
             let outsideTbodyHTML = '';
             let outTotal = 0; let outValencia = 0; let outCaracas = 0; let outCitas = 0;
             
@@ -2481,7 +2673,8 @@
 
                     let outSourceIcon = '<i class="fa-brands fa-whatsapp"></i>';
                     if (fuente === 'facebook') outSourceIcon = '<i class="fa-brands fa-facebook" style="color:#1877F2"></i>';
-                    if (fuente === 'instagram') outSourceIcon = '<i class="fa-brands fa-instagram" style="color:#E1306C"></i>';
+                    else if (fuente === 'instagram') outSourceIcon = '<i class="fa-brands fa-instagram" style="color:#E1306C"></i>';
+                    else if (fuente.includes('campaña') || fuente.includes('campana') || fuente.includes('anuncio') || fuente.includes('meta')) outSourceIcon = '<i class="fa-solid fa-bullhorn" style="color:#6D28D9"></i>';
 
                     const tipoUpper = (row.Tipo_Alerta || '').toUpperCase().trim();
                     const isCampana = tipoUpper === 'JORNADA_VALENCIA' || tipoUpper === 'JORNADA_CARACAS';
@@ -2502,8 +2695,15 @@
                     const waBtnHtml = waDigits
                         ? `<a class="btn-wa-mini" href="https://wa.me/${waDigits}" target="_blank" rel="noopener" title="Escribir por WhatsApp"><i class="fa-brands fa-whatsapp"></i> Chat</a>`
                         : '';
-                    const reqHum = row.requiere_asistencia_humana && row.requiere_asistencia_humana.trim() !== '';
-                    const outSearchBlob = escapeHtmlSafe(normalizeTextSimple(`${nombre} ${fPhone} ${row.phone_number || ''} ${row.Ciudad || ''} ${veState} ${region} ${fuente} ${prefTextRaw} ${isPresencialMcy ? 'atendido en maracay presencial' : ''} ${contactDateKey}`));
+                    const outAlertInfo = classifyHumanAlert(row);
+                    const reqHum = Boolean(outAlertInfo);
+                    const reqHumText = outAlertInfo ? outAlertInfo.label : '';
+                    const reqHumShort = reqHumText.length > 48 ? reqHumText.slice(0, 48) + '...' : reqHumText;
+                    if (outAlertInfo && temp !== 'bloqueo') {
+                        if (outAlertInfo.isRecent) humanRecentItems.push({ row, alertInfo: outAlertInfo, fPhone, region });
+                        else humanOlderItems.push({ row, alertInfo: outAlertInfo, fPhone, region });
+                    }
+                    const outSearchBlob = escapeHtmlSafe(normalizeTextSimple(`${nombre} ${fPhone} ${row.phone_number || ''} ${row.Ciudad || ''} ${veState} ${region} ${fuente} ${prefTextRaw} ${reqHumText} ${isPresencialMcy ? 'atendido en maracay presencial' : ''} ${contactDateKey}`));
 
                     outsideTbodyHTML += `
                         <tr class="outside-row" data-region="${region}" data-state="${escapeHtmlSafe(veState)}" data-search="${outSearchBlob}" data-has-cita="${hasOnlineOrJornadaCita ? '1' : '0'}" data-presencial-mcy="${isPresencialMcy ? '1' : '0'}" data-is-campana="${isCampana ? '1' : '0'}" data-date-key="${escapeHtmlSafe(contactDateKey)}">
@@ -2511,8 +2711,9 @@
                                 <div style="display:flex; align-items:center; gap:10px; cursor:pointer;" onclick="openModal('${id}')">
                                     <div class="pill-avatar" style="background:${tColor}; width:32px; height:32px; font-size:0.75rem;">${escapeHtmlSafe(init)}</div>
                                     <div>
-                                        <div style="font-weight:600;">${escapeHtmlSafe(nombre)} ${row.Conversacion_Abierta ? '<i class="fa-solid fa-headset" style="color:var(--primary-light); font-size:0.8rem; margin-left:4px;" title="Bot Pausado"></i>' : ''} ${reqHum ? '<i class="fa-solid fa-triangle-exclamation alert-indicator" style="font-size:0.8rem; margin-left:4px;"></i>' : ''}</div>
+                                        <div style="font-weight:600;">${escapeHtmlSafe(nombre)} ${row.Conversacion_Abierta ? '<i class="fa-solid fa-headset" style="color:var(--primary-light); font-size:0.8rem; margin-left:4px;" title="Bot Pausado"></i>' : ''} ${reqHum ? `<i class="fa-solid fa-triangle-exclamation alert-indicator" style="font-size:0.8rem; margin-left:4px;" title="${escapeHtmlSafe(reqHumText)}"></i>` : ''}</div>
                                         ${contactDateHtml ? `<div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">${contactDateHtml}</div>` : ''}
+                                        ${reqHum ? `<div style="font-size:0.7rem; color:#DC2626; font-weight:600; margin-top:2px;" title="${escapeHtmlSafe(reqHumText)}">${escapeHtmlSafe(reqHumShort)}</div>` : ''}
                                     </div>
                                 </div>
                             </td>
@@ -2552,8 +2753,13 @@
                     }
                 }
                 
-                // Lógica de Asistencia Humana (Bot)
-                let requiresHuman = row.requiere_asistencia_humana && row.requiere_asistencia_humana.trim() !== '';
+                // Lógica de Asistencia Humana (filtrada: ignora "NO", "falso" y ruido técnico interno)
+                const mcyAlertInfo = classifyHumanAlert(row);
+                let requiresHuman = Boolean(mcyAlertInfo);
+                if (mcyAlertInfo && temp !== 'bloqueo') {
+                    if (mcyAlertInfo.isRecent) humanRecentItems.push({ row, alertInfo: mcyAlertInfo, fPhone, region: 'maracay' });
+                    else humanOlderItems.push({ row, alertInfo: mcyAlertInfo, fPhone, region: 'maracay' });
+                }
 
                 // Lógica de Atendidos por Bot
                 // Si la conversacion NO está abierta por un humano (es decir, la maneja el bot) y hay historial, cuenta como atendido por el bot.
@@ -2565,7 +2771,8 @@
                 // Generar iconos de fuente
                 let sourceIcon = '<i class="fa-brands fa-whatsapp"></i>';
                 if(fuente==='facebook') sourceIcon = '<i class="fa-brands fa-facebook" style="color:#1877F2"></i>';
-                if(fuente==='instagram') sourceIcon = '<i class="fa-brands fa-instagram" style="color:#E1306C"></i>';
+                else if(fuente==='instagram') sourceIcon = '<i class="fa-brands fa-instagram" style="color:#E1306C"></i>';
+                else if(fuente.includes('campaña') || fuente.includes('campana') || fuente.includes('anuncio') || fuente.includes('meta')) sourceIcon = '<i class="fa-solid fa-bullhorn" style="color:#6D28D9"></i>';
 
                 // Si tiene cita agendada
                 if (dia && hora && dia !== 'no') {
@@ -2578,9 +2785,6 @@
                     if (estadoAlerta === 'PROGRAMADA_BOT') {
                         extraBadge += '<div style="font-size: 0.7rem; color: var(--primary-light); font-weight: bold; margin-top:4px;"><i class="fa-solid fa-robot"></i> Bot Programado</div>';
                     }
-                    if (requiresHuman) {
-                        extraBadge += '<div style="font-size: 0.75rem; color: var(--danger); font-weight: bold; margin-top:4px;"><i class="fa-solid fa-triangle-exclamation"></i> Bot solicita ayuda</div>';
-                    }
                     
                     const pillHtml = `
                         <div class="patient-pill" onclick="openModal('${id}')">
@@ -2588,26 +2792,19 @@
                             <div class="pill-content">
                                 <div class="pill-avatar" style="background: ${tColor}">${init}</div>
                                 <div class="pill-info">
-                                    <div class="pill-name">${nombre} ${row.Conversacion_Abierta ? '<i class="fa-solid fa-headset" style="color:var(--primary-light); font-size:0.8rem" title="Bot Pausado"></i>' : ''}</div>
+                                    <div class="pill-name">${escapeHtmlSafe(nombre)} ${row.Conversacion_Abierta ? '<i class="fa-solid fa-headset" style="color:var(--primary-light); font-size:0.8rem" title="Bot Pausado"></i>' : ''}</div>
                                     <div class="pill-desc">${sourceIcon} ${fPhone}</div>
                                     ${extraBadge}
                                 </div>
-                                ${(isAlertHoy || isAlertProxima || requiresHuman) ? '<i class="fa-solid ' + (requiresHuman ? 'fa-triangle-exclamation' : 'fa-bell') + ' alert-indicator" style="color: ' + (requiresHuman ? 'var(--danger)' : (isAlertProxima ? 'var(--warning)' : 'var(--danger)')) + ';"></i>' : ''}
+                                ${(isAlertHoy || isAlertProxima) ? '<i class="fa-solid fa-bell alert-indicator" style="color: ' + (isAlertProxima ? 'var(--warning)' : 'var(--danger)') + ';"></i>' : ''}
                             </div>
                         </div>
                     `;
                     
                     if (temp !== 'bloqueo') {
-                        if (isAlertHoy) {
-                            if (requiresHuman) alertlistHTML = pillHtml + alertlistHTML;
-                            else alertlistHTML += pillHtml;
-                        } else if (isAlertProxima) {
-                            if (requiresHuman) upcominglistHTML = pillHtml + upcominglistHTML;
-                            else upcominglistHTML += pillHtml;
-                        } else {
-                            if (requiresHuman) waitlistHTML = pillHtml + waitlistHTML;
-                            else waitlistHTML += pillHtml;
-                        }
+                        if (isAlertHoy) todayPillItems.push(pillHtml);
+                        else if (isAlertProxima) upcomingPillItems.push(pillHtml);
+                        else waitlistPillItems.push(pillHtml);
                     }
                 }
 
@@ -2628,8 +2825,9 @@
                             <div style="display:flex; align-items:center; gap:12px; cursor:pointer;" onclick="openModal('${id}')">
                                 <div class="pill-avatar" style="background:${tColor}; width:32px; height:32px; font-size:0.75rem;">${init}</div>
                                 <div>
-                                    <div style="font-weight:600;">${nombre} ${row.Conversacion_Abierta ? '<i class="fa-solid fa-headset" style="color:var(--primary-light); font-size:0.8rem; margin-left:4px;" title="Bot Pausado"></i>' : ''} ${(isAlertHoy || isAlertProxima || requiresHuman) ? '<i class="fa-solid ' + (requiresHuman ? 'fa-triangle-exclamation' : 'fa-bell') + ' alert-indicator" style="color: ' + (requiresHuman ? 'var(--danger)' : 'var(--danger)') + '; font-size:0.8rem; margin-left:4px;"></i>' : ''}</div>
+                                    <div style="font-weight:600;">${escapeHtmlSafe(nombre)} ${row.Conversacion_Abierta ? '<i class="fa-solid fa-headset" style="color:var(--primary-light); font-size:0.8rem; margin-left:4px;" title="Bot Pausado"></i>' : ''} ${(isAlertHoy || isAlertProxima || requiresHuman) ? '<i class="fa-solid ' + (requiresHuman ? 'fa-triangle-exclamation' : 'fa-bell') + ' alert-indicator" style="color: ' + (requiresHuman ? 'var(--danger)' : (isAlertProxima ? 'var(--warning)' : 'var(--danger)')) + '; font-size:0.8rem; margin-left:4px;" title="' + escapeHtmlSafe(mcyAlertInfo ? mcyAlertInfo.label : 'Alerta de seguimiento') + '"></i>' : ''}</div>
                                     ${mcyCitySub}
+                                    ${mcyAlertInfo ? `<div style="font-size:0.7rem; color:#DC2626; font-weight:600; margin-top:2px;" title="${escapeHtmlSafe(mcyAlertInfo.label)}">${escapeHtmlSafe(mcyAlertInfo.label.length > 52 ? mcyAlertInfo.label.slice(0, 52) + '...' : mcyAlertInfo.label)}</div>` : ''}
                                 </div>
                             </div>
                         </td>
@@ -2646,11 +2844,18 @@
                 `;
             });
             
-            // Assign ALL HTML at once (single DOM reflow)
+            // Assign table + paginated sidebar (ordenado por urgencia y fecha más reciente)
             tbody.innerHTML = tbodyHTML;
-            alertlist.innerHTML = alertlistHTML;
-            if (upcominglist) upcominglist.innerHTML = upcominglistHTML;
-            waitlist.innerHTML = waitlistHTML;
+            const sortHuman = (a, b) => {
+                if (a.alertInfo.isUrgent !== b.alertInfo.isUrgent) return a.alertInfo.isUrgent ? -1 : 1;
+                return a.alertInfo.ageDays - b.alertInfo.ageDays;
+            };
+            sidebarState.humanRecent = humanRecentItems.sort(sortHuman);
+            sidebarState.humanOlder = humanOlderItems.sort(sortHuman);
+            sidebarState.todayItems = todayPillItems;
+            sidebarState.upcomingItems = upcomingPillItems;
+            sidebarState.waitlistItems = waitlistPillItems;
+            renderSidebarLists();
             
             // Renderizar bloqueos dedicados de agenda_bloqueos
             if (window.bloqueosData && window.bloqueosData.length > 0) {
@@ -2680,8 +2885,7 @@
             document.getElementById('stat-pendientes').innerText = pendCount;
             document.getElementById('stat-bot').innerText = botCount;
             
-            if(alertlist.innerHTML === '') alertlist.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-top: 20px;">Todo al día</p>';
-            if(waitlist.innerHTML === '') waitlist.innerHTML = '<p style="text-align: center; color: var(--text-muted); font-size: 0.85rem; margin-top: 20px;">Bandeja limpia</p>';
+
 
             // Actualizar vista Fuera de Maracay (tabla, KPIs y calendario propio)
             const outTbody = document.getElementById('outside-table-body');
@@ -3816,10 +4020,14 @@
         function openModal(id = null, defaultTipoAlerta = 'VENTA') {
             document.getElementById('patient-modal').style.display = 'flex';
             
-            // Reseteo de alerta humana
+            // Reseteo de alerta humana y enlace WhatsApp
             document.getElementById('human-alert-banner').style.display = 'none';
             document.getElementById('human-alert-text').innerText = '';
             document.getElementById('f-requiere-asistencia-humana').value = '';
+            const modalWa = document.getElementById('modal-wa-link');
+            if (modalWa) { modalWa.style.display = 'none'; modalWa.href = '#'; }
+            const elPauseReset = document.getElementById('f-pausar-bot');
+            if (elPauseReset) elPauseReset.dataset.origPaused = '0';
             
             if (!id) {
                 // Nuevo
@@ -3847,9 +4055,10 @@
             const row = localData.find(p => p.id === id);
             if (!row) return;
             
-            if (row.requiere_asistencia_humana && row.requiere_asistencia_humana.trim() !== '') {
+            const modalAlertInfo = classifyHumanAlert(row);
+            if (modalAlertInfo) {
                 document.getElementById('human-alert-banner').style.display = 'block';
-                document.getElementById('human-alert-text').innerText = row.requiere_asistencia_humana;
+                document.getElementById('human-alert-text').innerText = modalAlertInfo.label;
                 document.getElementById('f-requiere-asistencia-humana').value = row.requiere_asistencia_humana;
             }
             
@@ -3890,7 +4099,16 @@
             document.getElementById('f-motivo').value = row.Motivo_Consulta || "";
             document.getElementById('f-resumen').value = row.Resumen || "";
             document.getElementById('f-notas').value = row.Notas || "";
-            document.getElementById('f-pausar-bot').checked = row.Conversacion_Abierta === true;
+            const elPause = document.getElementById('f-pausar-bot');
+            elPause.checked = row.Conversacion_Abierta === true;
+            elPause.dataset.origPaused = row.Conversacion_Abierta === true ? '1' : '0';
+            if (modalWa) {
+                const waDigits = getCleanWaDigits(row.phone_number);
+                if (waDigits) {
+                    modalWa.href = `https://wa.me/${waDigits}`;
+                    modalWa.style.display = 'inline-flex';
+                }
+            }
         }
 
         function closeModal() { document.getElementById('patient-modal').style.display = 'none'; }
@@ -4258,6 +4476,10 @@
                 Conversacion_Abierta: document.getElementById('f-pausar-bot').checked,
                 requiere_asistencia_humana: document.getElementById('f-requiere-asistencia-humana').value
             };
+            const elPauseSave = document.getElementById('f-pausar-bot');
+            if (data.id && data.Conversacion_Abierta === true && elPauseSave && elPauseSave.dataset.origPaused !== '1') {
+                data.Ultima_Interaccion = new Date().toISOString();
+            }
 
             const endpoint = data.id ? '/api/update' : '/api/add';
             try {
