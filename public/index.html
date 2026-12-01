@@ -1085,12 +1085,21 @@
                             </select>
                         </div>
                         <div class="input-group">
+                            <label>Alcance (Zona)</label>
+                            <select id="rep-zona" class="input-control" onchange="generateReports()">
+                                <option value="todas">Todo (Maracay + Fuera)</option>
+                                <option value="maracay">Solo Maracay / Aragua</option>
+                                <option value="fuera">Solo Fuera de Maracay</option>
+                            </select>
+                        </div>
+                        <div class="input-group">
                             <label>Fuente</label>
                             <select id="rep-fuente" class="input-control" onchange="generateReports()">
                                 <option value="todas">Todas</option>
-                                <option value="publicidad">Solo Publicidad (IG + FB)</option>
+                                <option value="publicidad">Solo Publicidad (IG + FB + Campañas)</option>
                                 <option value="instagram">Solo Instagram Ads</option>
                                 <option value="facebook">Solo Facebook Ads</option>
+                                <option value="campanas">Campañas Jornadas (Val / Ccs)</option>
                                 <option value="organico">Solo Orgánico</option>
                             </select>
                         </div>
@@ -1117,8 +1126,12 @@
                         <div id="rep-fb" style="font-size: 2rem; font-weight: 700; color: #1877F2;">0</div>
                     </div>
                     <div class="glass" style="padding: 16px; border-radius: 12px; text-align: center;">
+                        <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;">Campañas Jornadas</div>
+                        <div id="rep-campanas" style="font-size: 2rem; font-weight: 700; color: #7C3AED;">0</div>
+                    </div>
+                    <div class="glass" style="padding: 16px; border-radius: 12px; text-align: center;">
                         <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;">Manual / Otros</div>
-                        <div id="rep-manual" style="font-size: 2rem; font-weight: 700; color: #8B5CF6;">0</div>
+                        <div id="rep-manual" style="font-size: 2rem; font-weight: 700; color: #64748B;">0</div>
                     </div>
                 </div>
 
@@ -1143,7 +1156,7 @@
                     <div class="glass" style="padding: 16px; border-radius: 12px; text-align: center;">
                         <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;"><i class="fa-solid fa-percent" style="color:var(--accent)"></i> Conversión Ads</div>
                         <div id="rep-ads-conversion" style="font-size: 2rem; font-weight: 700; color: var(--accent);">0%</div>
-                        <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">tibio+caliente → citas</div>
+                        <div id="rep-ads-conversion-sub" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">tibio+caliente → citas</div>
                     </div>
                     <div class="glass" style="padding: 16px; border-radius: 12px; text-align: center;">
                         <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;"><i class="fa-solid fa-fire" style="color:var(--warning)"></i> Calientes (Ads)</div>
@@ -1167,6 +1180,7 @@
                     <div class="glass" style="padding: 16px; border-radius: 12px; text-align: center;">
                         <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;">Citas Agendadas (Bot)</div>
                         <div id="rep-bot-citas" style="font-size: 2rem; font-weight: 700; color: #10B981;">0</div>
+                        <div id="rep-bot-citas-sub" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">agendadas vía bot</div>
                     </div>
                     <div class="glass" style="padding: 16px; border-radius: 12px; text-align: center;">
                         <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;">Transferidos a Humano</div>
@@ -1175,7 +1189,7 @@
                     <div class="glass" style="padding: 16px; border-radius: 12px; text-align: center;">
                         <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;">Tasa de Conversión</div>
                         <div id="rep-bot-conversion" style="font-size: 2rem; font-weight: 700; color: var(--accent);">0%</div>
-                        <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">tibio+caliente → citas</div>
+                        <div id="rep-bot-conversion-sub" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">tibio+caliente → citas</div>
                     </div>
                     <div class="glass" style="padding: 16px; border-radius: 12px; text-align: center;">
                         <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 4px;">Msj Promedio por Chat</div>
@@ -1871,11 +1885,18 @@
             socket.emit('get-leads', sessionToken);
         }
 
+        function getCleanReportSource(row) {
+            const raw = (row && row.Fuente ? String(row.Fuente) : '').trim();
+            if (!raw || (raw.length > 60 && raw.includes('const payload'))) return 'organico';
+            return raw.replace(/^=/, '').toLowerCase().trim();
+        }
+
         function generateReports() {
             if(!localData) return;
             const fDesde = document.getElementById('rep-desde').value;
             const fHasta = document.getElementById('rep-hasta').value;
             const fTemp = document.getElementById('rep-temp').value;
+            const fZona = document.getElementById('rep-zona') ? document.getElementById('rep-zona').value : 'todas';
             const fFuente = document.getElementById('rep-fuente') ? document.getElementById('rep-fuente').value : 'todas';
 
             let filtered = localData;
@@ -1900,55 +1921,70 @@
             if(fTemp !== 'todas') {
                 filtered = filtered.filter(l => (l.Temperatura || 'frio').toLowerCase() === fTemp);
             }
+            if (fZona === 'maracay') {
+                filtered = filtered.filter(l => getLeadRegion(l) === 'maracay');
+            } else if (fZona === 'fuera') {
+                filtered = filtered.filter(l => getLeadRegion(l) !== 'maracay');
+            }
 
             // Filtro por fuente
             if (fFuente !== 'todas') {
                 filtered = filtered.filter(l => {
-                    const f = (l.Fuente || '').toLowerCase();
-                    if (fFuente === 'publicidad') return f.includes('instagram') || f.includes('facebook') || f.includes('meta') || f.includes('ads') || f.includes('campaña') || f.includes('campana') || f.includes('anuncio');
-                    if (fFuente === 'instagram') return f.includes('instagram');
-                    if (fFuente === 'facebook') return f.includes('facebook');
-                    if (fFuente === 'organico') return f.includes('organico') || f.includes('whatsapp') || f === '' || f === 'orgánico';
+                    const f = getCleanReportSource(l);
+                    const isIG = f.includes('instagram');
+                    const isFB = f.includes('facebook');
+                    const isCamp = !isIG && !isFB && (f.includes('meta') || f.includes('ads') || f.includes('campaña') || f.includes('campana') || f.includes('anuncio'));
+                    if (fFuente === 'publicidad') return isIG || isFB || isCamp;
+                    if (fFuente === 'instagram') return isIG;
+                    if (fFuente === 'facebook') return isFB;
+                    if (fFuente === 'campanas') return isCamp;
+                    if (fFuente === 'organico') return !isIG && !isFB && !isCamp && (f.includes('organico') || f.includes('whatsapp') || f === '' || f === 'orgánico');
                     if (fFuente === 'tiktok') return f.includes('tiktok');
                     return true;
                 });
             }
 
             // --- CONTADORES GENERALES ---
-            let countWA = 0, countIG = 0, countFB = 0, countManual = 0;
+            let countWA = 0, countIG = 0, countFB = 0, countCampanas = 0, countManual = 0;
 
             // --- CONTADORES BOT ---
-            let botAtendidos = 0, botCitas = 0, botTransferidos = 0, totalMensajesBot = 0;
+            let botAtendidos = 0, botCitas = 0, totalCitasSistema = 0, botTransferidos = 0, totalMensajesBot = 0;
             let botCualificados = 0;
-            let countTibioCaliente = 0;
+            let countTibioCaliente = 0, countTibioCalienteAgenda = 0, waitlistJornadaTC = 0;
 
             // --- CONTADORES PUBLICIDAD ---
             let adsIG = 0, adsFB = 0, adsOtherCamp = 0, adsIGCitas = 0, adsFBCitas = 0, adsOtherCampCitas = 0, adsCalientes = 0;
-            let adsTibioCaliente = 0, adsTibioCalienteCitas = 0;
+            let adsTibioCaliente = 0, adsTibioCalienteCitas = 0, adsWaitlistJornada = 0;
             
             // --- CONTADORES TEMPERATURA ---
             let tempFrio = 0, tempTibio = 0, tempCaliente = 0;
 
             filtered.forEach(l => {
-                const temp = (l.Temperatura || 'frio').toLowerCase();
+                const temp = (l.Temperatura || 'frio').toLowerCase().trim();
                 
-                // Excluir bloqueos de TODOS los conteos (no son leads reales)
-                if (temp === 'bloqueo') return;
+                // Excluir bloqueos y eliminados de TODOS los conteos (no son leads reales)
+                if (temp === 'bloqueo' || temp === 'eliminado') return;
                 
-                const f = (l.Fuente || '').toLowerCase();
+                const f = getCleanReportSource(l);
+                const ta = (l.Tipo_Alerta || '').toUpperCase().trim();
                 const isIG = f.includes('instagram');
                 const isFB = f.includes('facebook');
                 const isCampOther = !isIG && !isFB && (f.includes('meta') || f.includes('ads') || f.includes('campaña') || f.includes('campana') || f.includes('anuncio'));
                 const isAd = isIG || isFB || isCampOther;
-                const tieneCita = l.Dia_Cita && l.Dia_Cita.trim() !== '' && l.Hora_Cita && l.Hora_Cita.trim() !== '';
+                const diaVal = (l.Dia_Cita || '').trim();
+                const horaVal = (l.Hora_Cita || '').trim();
+                const tieneCita = Boolean(diaVal && horaVal && diaVal.toLowerCase() !== 'no' && horaVal.toLowerCase() !== 'no');
+                const isJornadaSinFecha = !tieneCita && (ta === 'JORNADA_VALENCIA' || ta === 'JORNADA_CARACAS' || f.includes('campaña valencia') || f.includes('campaña caracas'));
 
-                // Conteo por fuente (sin TikTok)
-                if(f.includes('whatsapp') || f.includes('organico') || f.includes('orgánico') || f === '') {
-                    countWA++;
-                } else if(isIG) {
+                // Conteo por fuente (mutuamente excluyente y 100% consistente con Publicidad)
+                if (isIG) {
                     countIG++;
-                } else if(isFB) {
+                } else if (isFB) {
                     countFB++;
+                } else if (isCampOther) {
+                    countCampanas++;
+                } else if (f.includes('whatsapp') || f.includes('organico') || f.includes('orgánico') || f === '') {
+                    countWA++;
                 } else {
                     countManual++;
                 }
@@ -1958,9 +1994,12 @@
                 else if (temp === 'tibio') { tempTibio++; }
                 else { tempFrio++; }
                 
-                // Tibio + Caliente (base para conversión)
-                if (temp === 'tibio' || temp === 'caliente') {
+                // Tibio + Caliente (base para conversión; excluye jornadas sin fecha abierta en vista general/Maracay)
+                const isTC = (temp === 'tibio' || temp === 'caliente');
+                if (isTC) {
                     countTibioCaliente++;
+                    if (isJornadaSinFecha && fZona !== 'fuera') waitlistJornadaTC++;
+                    else countTibioCalienteAgenda++;
                 }
 
                 // Publicidad detallada (incluye Campañas Valencia/Caracas y Meta)
@@ -1977,10 +2016,16 @@
                     if (tieneCita) adsOtherCampCitas++;
                 }
                 if (isAd && temp === 'caliente') adsCalientes++;
-                if (isAd && (temp === 'tibio' || temp === 'caliente')) {
-                    adsTibioCaliente++;
-                    if (tieneCita) adsTibioCalienteCitas++;
+                if (isAd && isTC) {
+                    if (isJornadaSinFecha && fZona !== 'fuera') {
+                        adsWaitlistJornada++;
+                    } else {
+                        adsTibioCaliente++;
+                        if (tieneCita) adsTibioCalienteCitas++;
+                    }
                 }
+
+                if (tieneCita) totalCitasSistema++;
 
                 // Bot metrics (soporta payload compacto _chat_len / _chat_user_len o chat_history completo)
                 const chatLen = (typeof l._chat_len === 'number') ? l._chat_len : (Array.isArray(l.chat_history) ? l.chat_history.length : 0);
@@ -2005,13 +2050,15 @@
             });
 
             // Total real (sin bloqueos)
-            const totalReal = countWA + countIG + countFB + countManual;
+            const totalReal = countWA + countIG + countFB + countCampanas + countManual;
 
             // --- ACTUALIZAR DOM: Resumen General ---
             document.getElementById('rep-total').innerText = totalReal;
             document.getElementById('rep-wa').innerText = countWA;
             document.getElementById('rep-ig').innerText = countIG;
             document.getElementById('rep-fb').innerText = countFB;
+            const elRepCamp = document.getElementById('rep-campanas');
+            if (elRepCamp) elRepCamp.innerText = countCampanas;
             document.getElementById('rep-manual').innerText = countManual;
 
             // --- ACTUALIZAR DOM: Publicidad ---
@@ -2027,6 +2074,12 @@
             
             const adsConversion = adsTibioCaliente > 0 ? ((adsTibioCalienteCitas / adsTibioCaliente) * 100).toFixed(1) : 0;
             document.getElementById('rep-ads-conversion').innerText = adsConversion + '%';
+            const elAdsConvSub = document.getElementById('rep-ads-conversion-sub');
+            if (elAdsConvSub) {
+                elAdsConvSub.innerText = adsWaitlistJornada > 0
+                    ? `sin jornadas en espera (${adsWaitlistJornada})`
+                    : (fZona === 'fuera' ? 'lista de espera / online' : 'tibio+caliente → citas');
+            }
             
             document.getElementById('rep-ads-calientes').innerText = adsCalientes;
             const adsCalpct = adsTotal > 0 ? ((adsCalientes / adsTotal) * 100).toFixed(1) : 0;
@@ -2036,18 +2089,30 @@
             document.getElementById('rep-bot-atendidos').innerText = botAtendidos;
             document.getElementById('rep-bot-cualificados').innerText = botCualificados;
             document.getElementById('rep-bot-citas').innerText = botCitas;
+            const elBotCitasSub = document.getElementById('rep-bot-citas-sub');
+            if (elBotCitasSub) {
+                elBotCitasSub.innerText = totalCitasSistema > botCitas
+                    ? `${totalCitasSistema} totales en agenda`
+                    : 'agendadas vía bot';
+            }
             document.getElementById('rep-bot-transferidos').innerText = botTransferidos;
             
-            const conversion = countTibioCaliente > 0 ? ((botCitas / countTibioCaliente) * 100).toFixed(1) : 0;
+            const conversion = countTibioCalienteAgenda > 0 ? ((botCitas / countTibioCalienteAgenda) * 100).toFixed(1) : 0;
             document.getElementById('rep-bot-conversion').innerText = conversion + '%';
+            const elBotConvSub = document.getElementById('rep-bot-conversion-sub');
+            if (elBotConvSub) {
+                elBotConvSub.innerText = waitlistJornadaTC > 0
+                    ? `sin jornadas en espera (${waitlistJornadaTC})`
+                    : (fZona === 'fuera' ? 'lista de espera / online' : 'tibio+caliente → citas');
+            }
             
             const avgMsgs = botAtendidos > 0 ? (totalMensajesBot / botAtendidos).toFixed(1) : 0;
             document.getElementById('rep-bot-avg-msg').innerText = avgMsgs;
 
             // --- GRÁFICOS ---
             renderCharts({
-                countWA, countIG, countFB, countManual,
-                adsIG, adsFB, adsIGCitas, adsFBCitas,
+                countWA, countIG, countFB, countCampanas, countManual,
+                adsIG, adsFB, adsIGCitas, adsFBCitas, adsOtherCampCitas,
                 tempFrio, tempTibio, tempCaliente,
                 botAtendidos, botCualificados, countTibioCaliente, botCitas
             });
@@ -2101,10 +2166,10 @@
                 _charts.fuentes = new Chart(ctxFuentes, {
                     type: 'doughnut',
                     data: {
-                        labels: ['Orgánico', 'Instagram', 'Facebook', 'Manual/Otros'],
+                        labels: ['Orgánico', 'Instagram', 'Facebook', 'Campañas Jornadas', 'Manual/Otros'],
                         datasets: [{
-                            data: [d.countWA, d.countIG, d.countFB, d.countManual],
-                            backgroundColor: ['#34d399', '#f472b6', '#60a5fa', '#a78bfa'],
+                            data: [d.countWA, d.countIG, d.countFB, d.countCampanas || 0, d.countManual],
+                            backgroundColor: ['#34d399', '#f472b6', '#60a5fa', '#7c3aed', '#94a3b8'],
                             borderWidth: 2,
                             borderColor: '#ffffff',
                             hoverOffset: 6
@@ -2124,11 +2189,11 @@
                 _charts.adsBar = new Chart(ctxBar, {
                     type: 'bar',
                     data: {
-                        labels: ['Orgánico', 'Instagram', 'Facebook', 'Manual'],
+                        labels: ['Orgánico', 'Instagram', 'Facebook', 'Jornadas', 'Manual'],
                         datasets: [
                             {
                                 label: 'Leads',
-                                data: [d.countWA, d.countIG, d.countFB, d.countManual],
+                                data: [d.countWA, d.countIG, d.countFB, d.countCampanas || 0, d.countManual],
                                 backgroundColor: 'rgba(96, 165, 250, 0.6)',
                                 borderRadius: 8,
                                 barPercentage: 0.55,
@@ -2137,9 +2202,10 @@
                             {
                                 label: 'Citas',
                                 data: [
-                                    Math.max(0, d.botCitas - d.adsIGCitas - d.adsFBCitas),
+                                    Math.max(0, d.botCitas - d.adsIGCitas - d.adsFBCitas - (d.adsOtherCampCitas || 0)),
                                     d.adsIGCitas,
                                     d.adsFBCitas,
+                                    d.adsOtherCampCitas || 0,
                                     0
                                 ],
                                 backgroundColor: 'rgba(52, 211, 153, 0.7)',
@@ -2199,7 +2265,7 @@
                     data: {
                         labels: ['Total Leads', 'Atendidos Bot', 'Cualificados', 'Tibio+Caliente', 'Agendaron'],
                         datasets: [{
-                            data: [d.countWA + d.countIG + d.countFB + d.countManual, d.botAtendidos, d.botCualificados, d.countTibioCaliente, d.botCitas],
+                            data: [d.countWA + d.countIG + d.countFB + (d.countCampanas || 0) + d.countManual, d.botAtendidos, d.botCualificados, d.countTibioCaliente, d.botCitas],
                             backgroundColor: ['#94a3b8', '#60a5fa', '#a78bfa', '#fbbf24', '#34d399'],
                             borderRadius: 8,
                             barPercentage: 0.65
