@@ -36,54 +36,152 @@ const supabase = createClient(supabaseUrl, supabaseKey, {
     }
 });
 
-// Helper paginado para cargar TODOS los leads activos (evita el límite de 1000 de PostgREST, oculta eliminados y compacta chat_history)
-async function fetchAllActiveLeads() {
-    const allRows = [];
-    const pageSize = 1000;
-    let from = 0;
-    while (true) {
-        const { data, error } = await supabase
-            .from('leads')
-            .select('id,phone_number,status,created_at,updated_at,Ultima_Interaccion,Alerta_Quincena,Fuente,Conversacion_Abierta,Nombre,Ciudad,Motivo_Consulta,Temperatura,Resumen,Dia_Cita,Hora_Cita,Notas,Fecha_Seguimiento,Tipo_Alerta,Estado_Alerta,bot_is_typing,requiere_asistencia_humana,chat_history')
-            .order('Ultima_Interaccion', { ascending: false })
-            .range(from, from + pageSize - 1);
-        if (error) throw error;
-        if (!data || data.length === 0) break;
-        for (const r of data) {
-            const tempLow = (r.Temperatura || '').toLowerCase().trim();
-            const alertUp = (r.Estado_Alerta || '').toUpperCase().trim();
-            if (tempLow === 'eliminado' || alertUp === 'ELIMINADO') continue;
-            let hist = r.chat_history;
-            if (typeof hist === 'string') { try { hist = JSON.parse(hist); } catch (e) { hist = []; } }
-            const arr = Array.isArray(hist) ? hist : [];
-            const compact = { ...r, _chat_len: arr.length, _chat_user_len: arr.filter(m => m && m.role === 'user').length };
-            delete compact.chat_history;
-            allRows.push(compact);
+// ==========================================
+// CACHE EN MEMORIA + PARCHES INCREMENTALES
+// (Evita re-descargar toda la tabla leads en cada mensaje de WhatsApp -> ahorra ~99% de egress en Supabase)
+// ==========================================
+const LEAD_SELECT_COLUMNS = 'id,phone_number,status,created_at,updated_at,Ultima_Interaccion,Alerta_Quincena,Fuente,Conversacion_Abierta,Nombre,Ciudad,Motivo_Consulta,Temperatura,Resumen,Dia_Cita,Hora_Cita,Notas,Fecha_Seguimiento,Tipo_Alerta,Estado_Alerta,bot_is_typing,requiere_asistencia_humana,chat_history';
+
+const leadsCacheMap = new Map();
+let leadsCacheLoaded = false;
+let leadsLoadPromise = null;
+let lastLeadsErrorAt = 0;
+
+let bloqueosCache = [];
+let bloqueosCacheLoaded = false;
+let bloqueosLoadPromise = null;
+
+function isLeadExcluded(r) {
+    if (!r) return true;
+    const tempLow = (r.Temperatura || '').toLowerCase().trim();
+    const alertUp = (r.Estado_Alerta || '').toUpperCase().trim();
+    return tempLow === 'eliminado' || alertUp === 'ELIMINADO';
+}
+
+function compactLeadRow(r, prevRow = null) {
+    const compact = { ...(prevRow || {}), ...r };
+    if (r.chat_history !== undefined) {
+        let hist = r.chat_history;
+        if (typeof hist === 'string') { try { hist = JSON.parse(hist); } catch (e) { hist = []; } }
+        const arr = Array.isArray(hist) ? hist : [];
+        compact._chat_len = arr.length;
+        compact._chat_user_len = arr.filter(m => m && m.role === 'user').length;
+    } else if (prevRow) {
+        compact._chat_len = typeof prevRow._chat_len === 'number' ? prevRow._chat_len : 0;
+        compact._chat_user_len = typeof prevRow._chat_user_len === 'number' ? prevRow._chat_user_len : 0;
+    } else {
+        compact._chat_len = typeof compact._chat_len === 'number' ? compact._chat_len : 0;
+        compact._chat_user_len = typeof compact._chat_user_len === 'number' ? compact._chat_user_len : 0;
+    }
+    delete compact.chat_history;
+    return compact;
+}
+
+function getSortedCachedLeads() {
+    return Array.from(leadsCacheMap.values()).sort((a, b) => {
+        const ta = a.Ultima_Interaccion ? new Date(a.Ultima_Interaccion).getTime() : 0;
+        const tb = b.Ultima_Interaccion ? new Date(b.Ultima_Interaccion).getTime() : 0;
+        return tb - ta;
+    });
+}
+
+function applyLeadChangeToCache(row, eventType = 'UPDATE') {
+    if (!leadsCacheLoaded || !row) return false;
+    const id = row.id;
+    if (!id) return false;
+    if (eventType === 'DELETE' || isLeadExcluded(row)) {
+        return leadsCacheMap.delete(id);
+    }
+    const prev = leadsCacheMap.get(id) || null;
+    leadsCacheMap.set(id, compactLeadRow(row, prev));
+    return true;
+}
+
+// Helper paginado para cargar TODOS los leads activos UNA sola vez en RAM (single-flight)
+async function fetchAllActiveLeads(forceRefresh = false) {
+    if (!supabaseUrl) return [];
+    if (leadsCacheLoaded && !forceRefresh) {
+        return getSortedCachedLeads();
+    }
+    if (!forceRefresh && lastLeadsErrorAt && (Date.now() - lastLeadsErrorAt) < 30000) {
+        throw new Error('Supabase temporalmente restringido o no disponible (reintentando en breve)');
+    }
+    if (leadsLoadPromise) return leadsLoadPromise;
+
+    leadsLoadPromise = (async () => {
+        try {
+            const freshMap = new Map();
+            const pageSize = 1000;
+            let from = 0;
+            while (true) {
+                const { data, error } = await supabase
+                    .from('leads')
+                    .select(LEAD_SELECT_COLUMNS)
+                    .order('Ultima_Interaccion', { ascending: false })
+                    .range(from, from + pageSize - 1);
+                if (error) throw error;
+                if (!data || data.length === 0) break;
+                for (const r of data) {
+                    if (isLeadExcluded(r)) continue;
+                    freshMap.set(r.id, compactLeadRow(r));
+                }
+                if (data.length < pageSize) break;
+                from += pageSize;
+            }
+            leadsCacheMap.clear();
+            for (const [k, v] of freshMap.entries()) leadsCacheMap.set(k, v);
+            leadsCacheLoaded = true;
+            lastLeadsErrorAt = 0;
+            return getSortedCachedLeads();
+        } catch (err) {
+            lastLeadsErrorAt = Date.now();
+            throw err;
+        } finally {
+            leadsLoadPromise = null;
         }
-        if (data.length < pageSize) break;
-        from += pageSize;
-    }
-    return allRows;
+    })();
+
+    return leadsLoadPromise;
 }
 
-// Helper para emitir a todos los clientes actualizando sus datos
-async function broadcastData() {
-    if (!supabaseUrl) return;
-    try {
-        const data = await fetchAllActiveLeads();
-        io.emit('actualizacion_completa', data);
-    } catch (error) {
-        console.error("Error broadcasting data:", error);
-    }
+async function fetchAllBloqueos(forceRefresh = false) {
+    if (!supabaseUrl) return [];
+    if (bloqueosCacheLoaded && !forceRefresh) return bloqueosCache;
+    if (bloqueosLoadPromise) return bloqueosLoadPromise;
+
+    bloqueosLoadPromise = (async () => {
+        try {
+            const { data, error } = await supabase
+                .from('agenda_bloqueos')
+                .select('*')
+                .order('created_at', { ascending: false });
+            if (error) throw error;
+            bloqueosCache = data || [];
+            bloqueosCacheLoaded = true;
+            return bloqueosCache;
+        } finally {
+            bloqueosLoadPromise = null;
+        }
+    })();
+
+    return bloqueosLoadPromise;
 }
 
-// Debounce para evitar broadcasts duplicados cuando múltiples eventos llegan rápido
+// Helper para emitir a los clientes conectados DESDE RAM (0 consultas extra a Supabase)
+function broadcastData() {
+    if (!supabaseUrl || !leadsCacheLoaded) return;
+    if (io.engine.clientsCount === 0) return;
+    io.emit('actualizacion_completa', getSortedCachedLeads());
+}
+
+// Debounce para agrupar escrituras consecutivas de n8n en un solo emit por WebSocket
 let _broadcastTimer = null;
 function debouncedBroadcast() {
+    if (io.engine.clientsCount === 0) return;
     if (_broadcastTimer) clearTimeout(_broadcastTimer);
     _broadcastTimer = setTimeout(() => {
         broadcastData();
-    }, 300);
+    }, 1500);
 }
 
 // Helper para calcular fecha de seguimiento de quincena (días 15 y 30)
@@ -211,10 +309,11 @@ app.post('/api/bot-config', async (req, res) => {
     }
 });
 
-// Endpoint para que el Frontend obtenga los datos
+// Endpoint para que el Frontend obtenga los datos (desde caché en RAM; ?force=1 refresca)
 app.get('/api/data', async (req, res) => {
     try {
-        const data = await fetchAllActiveLeads();
+        const force = req.query.force === '1' || req.query.force === 'true';
+        const data = await fetchAllActiveLeads(force);
         res.json(data);
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -287,9 +386,13 @@ app.post('/webhook/n8n', async (req, res) => {
             });
 
             // Upsert (Actualizar si existe por phone_number, insertar si no)
-            const { error } = await supabase.from('leads').upsert(upsertData, { onConflict: 'phone_number' });
+            const { data: upsertedRows, error } = await supabase
+                .from('leads')
+                .upsert(upsertData, { onConflict: 'phone_number' })
+                .select(LEAD_SELECT_COLUMNS);
             
             if (error) throw error;
+            if (upsertedRows && upsertedRows[0]) applyLeadChangeToCache(upsertedRows[0], 'UPDATE');
 
             debouncedBroadcast();
             console.log(`[Webhook] Procesado paciente: ${phoneStr}`);
@@ -298,7 +401,7 @@ app.post('/webhook/n8n', async (req, res) => {
             for (const row of data) {
                 if (row.Telefono) {
                     const phoneStr = row.Telefono.replace(/[^0-9]/g, '');
-                    await supabase.from('leads').upsert({
+                    const { data: upRows } = await supabase.from('leads').upsert({
                         phone_number: phoneStr,
                         Nombre: row.Nombre,
                         Ciudad: row.Ciudad,
@@ -307,7 +410,8 @@ app.post('/webhook/n8n', async (req, res) => {
                         Resumen: row.Resumen,
                         Dia_Cita: row.Dia_Cita,
                         Hora_Cita: row.Hora_Cita
-                    }, { onConflict: 'phone_number' });
+                    }, { onConflict: 'phone_number' }).select(LEAD_SELECT_COLUMNS);
+                    if (upRows && upRows[0]) applyLeadChangeToCache(upRows[0], 'UPDATE');
                 }
             }
             debouncedBroadcast();
@@ -332,6 +436,7 @@ app.post('/api/update', async (req, res) => {
         const { error } = await supabase.from('leads').update(updatedRow).eq('id', updatedRow.id);
         if (error) throw error;
         
+        applyLeadChangeToCache(updatedRow, 'UPDATE');
         debouncedBroadcast();
         res.json({ success: true });
     } catch (error) {
@@ -368,9 +473,11 @@ app.post('/api/bulk-action', async (req, res) => {
         if (isDelete) {
             const { error } = await supabase.from('leads').update({ Temperatura: 'eliminado', Estado_Alerta: 'ELIMINADO' }).in('id', ids);
             if (error) throw error;
+            for (const id of ids) applyLeadChangeToCache({ id }, 'DELETE');
         } else {
             const { error } = await supabase.from('leads').update(updatePayload).in('id', ids);
             if (error) throw error;
+            for (const id of ids) applyLeadChangeToCache({ id, ...updatePayload }, 'UPDATE');
         }
 
         debouncedBroadcast();
@@ -404,13 +511,14 @@ app.post('/api/add', async (req, res) => {
         if (!newRow.Fuente) newRow.Fuente = 'organico';
         newRow.Ultima_Interaccion = hoy.toISOString();
         
-        const { error } = await supabase.from('leads').insert(newRow);
+        const { data: insertedRows, error } = await supabase.from('leads').insert(newRow).select(LEAD_SELECT_COLUMNS);
         if (error) {
             if (error.code === '23505') {
                 throw new Error("El paciente ya existe (este número de teléfono ya está registrado).");
             }
             throw error;
         }
+        if (insertedRows && insertedRows[0]) applyLeadChangeToCache(insertedRows[0], 'INSERT');
         
         debouncedBroadcast();
         res.json({ success: true });
@@ -429,6 +537,7 @@ app.post('/api/delete', async (req, res) => {
         const { error } = await supabase.from('leads').update({ Temperatura: 'eliminado', Estado_Alerta: 'ELIMINADO' }).eq('id', id);
         if (error) throw error;
 
+        applyLeadChangeToCache({ id }, 'DELETE');
         debouncedBroadcast();
         res.json({ success: true });
     } catch (error) {
@@ -440,15 +549,12 @@ app.post('/api/delete', async (req, res) => {
 // ENDPOINTS PARA AGENDA_BLOQUEOS
 // ==========================================
 
-// Obtener todos los bloqueos
+// Obtener todos los bloqueos (desde caché en RAM)
 app.get('/api/bloqueos', async (req, res) => {
     try {
         if (!supabaseUrl) return res.json([]);
-        const { data, error } = await supabase
-            .from('agenda_bloqueos')
-            .select('*')
-            .order('created_at', { ascending: false });
-        if (error) throw error;
+        const force = req.query.force === '1' || req.query.force === 'true';
+        const data = await fetchAllBloqueos(force);
         res.json(data || []);
     } catch (error) {
         res.status(500).json({ success: false, error: error.message });
@@ -478,6 +584,9 @@ app.post('/api/bloqueos', async (req, res) => {
         if (error) throw error;
 
         const createdItem = data && data.length > 0 ? data[0] : newBlock;
+        if (bloqueosCacheLoaded && createdItem && !bloqueosCache.some(b => String(b.id) === String(createdItem.id))) {
+            bloqueosCache = [createdItem, ...bloqueosCache];
+        }
         io.emit('bloqueo_creado', createdItem);
         res.json({ success: true, data: createdItem });
     } catch (error) {
@@ -498,6 +607,9 @@ app.delete('/api/bloqueos/:id', async (req, res) => {
 
         if (error) throw error;
 
+        if (bloqueosCacheLoaded) {
+            bloqueosCache = bloqueosCache.filter(b => String(b.id) !== String(id));
+        }
         io.emit('bloqueo_eliminado', id);
         res.json({ success: true });
     } catch (error) {
@@ -505,38 +617,57 @@ app.delete('/api/bloqueos/:id', async (req, res) => {
     }
 });
 
-// Configuración de WebSockets
+// Configuración de WebSockets (sirve caché en RAM -> 0 egress extra al recargar)
 io.on('connection', async (socket) => {
     console.log(`[Socket] Nuevo cliente conectado: ${socket.id}`);
     
-    // Enviar datos actuales al conectar
+    // Enviar datos actuales al conectar (desde RAM; solo consulta Supabase la primera vez)
     try {
         if (supabaseUrl) {
             const data = await fetchAllActiveLeads();
             if (data) socket.emit('actualizacion_completa', data);
 
-            const { data: bData } = await supabase.from('agenda_bloqueos').select('*').order('created_at', { ascending: false });
+            const bData = await fetchAllBloqueos();
             if (bData) socket.emit('bloqueos_actualizados', bData);
         }
-    } catch(e) {}
+    } catch(e) {
+        console.error('[Socket] Error cargando datos iniciales:', e.message || e);
+    }
 
     socket.on('disconnect', () => {
         console.log(`[Socket] Cliente desconectado: ${socket.id}`);
     });
 });
 
-// Escuchar cambios en tiempo real desde Supabase (Si otro servidor o dashboard hace cambios)
+// Escuchar cambios en tiempo real desde Supabase -> actualiza SOLO la fila modificada en RAM (0 full-table scans!)
 if (supabaseUrl) {
     supabase
       .channel('schema-db-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, (payload) => {
-          debouncedBroadcast(); // Notifica a los sockets
+          if (!leadsCacheLoaded) return; // Nadie ha abierto el dashboard todavía -> 0 trabajo y 0 egress
+          const ev = (payload.eventType || '').toUpperCase();
+          if (ev === 'DELETE') {
+              if (payload.old && payload.old.id) applyLeadChangeToCache(payload.old, 'DELETE');
+          } else if (payload.new && payload.new.id) {
+              applyLeadChangeToCache(payload.new, ev || 'UPDATE');
+          }
+          debouncedBroadcast(); // Solo emite por WebSocket si hay clientes conectados (desde RAM)
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'agenda_bloqueos' }, async (payload) => {
-          try {
-              const { data: bData } = await supabase.from('agenda_bloqueos').select('*').order('created_at', { ascending: false });
-              if (bData) io.emit('bloqueos_actualizados', bData);
-          } catch(e) {}
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'agenda_bloqueos' }, (payload) => {
+          if (!bloqueosCacheLoaded) return;
+          const ev = (payload.eventType || '').toUpperCase();
+          if (ev === 'DELETE' && payload.old && payload.old.id !== undefined) {
+              bloqueosCache = bloqueosCache.filter(b => String(b.id) !== String(payload.old.id));
+          } else if (ev === 'INSERT' && payload.new) {
+              if (!bloqueosCache.some(b => String(b.id) === String(payload.new.id))) {
+                  bloqueosCache = [payload.new, ...bloqueosCache];
+              }
+          } else if (ev === 'UPDATE' && payload.new) {
+              bloqueosCache = bloqueosCache.map(b => String(b.id) === String(payload.new.id) ? payload.new : b);
+          }
+          if (io.engine.clientsCount > 0) {
+              io.emit('bloqueos_actualizados', bloqueosCache);
+          }
       })
       .subscribe();
 }
