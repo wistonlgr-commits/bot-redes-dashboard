@@ -22,9 +22,15 @@ const PUBLIC_DIR = process.env.PUBLIC_DIR ? path.resolve(process.env.PUBLIC_DIR)
 // ==========================================
 // CONFIGURACIÓN DE SEGURIDAD Y ORÍGENES (CORS)
 // ==========================================
-const configuredOrigins = (process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(o => o.trim().replace(/\/+$/, ''))
+const DEFAULT_PRODUCTION_ORIGINS = [
+    'https://drangeltrejo.vissionsolutions.com',
+    'http://drangeltrejo.vissionsolutions.com'
+];
+const configuredOrigins = (process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(',')
+    : DEFAULT_PRODUCTION_ORIGINS
+)
+    .map(o => o.trim().replace(/\/+$/, '').toLowerCase())
     .filter(Boolean);
 
 // Lista blanca de correos administrativos autorizados (defensa en profundidad frente a signups públicos en Supabase)
@@ -44,25 +50,41 @@ function normalizeOrigin(origin) {
     return origin.trim().replace(/\/+$/, '').toLowerCase();
 }
 
-function isOriginAllowedForHost(originHeader, hostHeader) {
+function extractCandidateHosts(headers = {}) {
+    const rawList = [headers['x-forwarded-host'], headers.host]
+        .filter(Boolean)
+        .flatMap(v => String(v).split(','))
+        .map(h => h.trim().toLowerCase())
+        .filter(Boolean);
+    const out = new Set();
+    for (const h of rawList) {
+        out.add(h);
+        out.add(h.replace(/:(80|443)$/, ''));
+    }
+    return Array.from(out);
+}
+
+function isOriginAllowedForRequest(originHeader, headers = {}) {
     // Peticiones sin cabecera Origin (navegación directa GET, healthchecks o webhooks servidor-a-servidor)
     if (!originHeader) return true;
     const normOrigin = normalizeOrigin(originHeader);
     if (!normOrigin || normOrigin === 'null') return false;
 
-    // 1. Coincidencia explícita en ALLOWED_ORIGINS
-    if (configuredOrigins.some(o => o.toLowerCase() === normOrigin)) {
+    // 1. Coincidencia explícita en ALLOWED_ORIGINS / dominio oficial de producción
+    if (configuredOrigins.includes(normOrigin)) {
         return true;
     }
 
-    // 2. Coincidencia estricta con el propio Host del servidor (mismo origen cuando Express sirve public/)
-    const cleanHost = (hostHeader || '').toString().trim().toLowerCase();
-    if (cleanHost && (normOrigin === `https://${cleanHost}` || normOrigin === `http://${cleanHost}`)) {
-        return true;
+    // 2. Coincidencia estricta con Host o X-Forwarded-Host detrás de Traefik / Coolify
+    const candidateHosts = extractCandidateHosts(headers);
+    for (const cleanHost of candidateHosts) {
+        if (normOrigin === `https://${cleanHost}` || normOrigin === `http://${cleanHost}`) {
+            return true;
+        }
     }
 
-    // 3. Desarrollo local únicamente si no se fijó ALLOWED_ORIGINS estricto
-    if (configuredOrigins.length === 0) {
+    // 3. Desarrollo local únicamente si no se fijó ALLOWED_ORIGINS estricto personalizado
+    if (!process.env.ALLOWED_ORIGINS) {
         if (normOrigin === `http://localhost:${PORT}` || normOrigin === `http://127.0.0.1:${PORT}`) {
             return true;
         }
@@ -107,8 +129,8 @@ const io = new Server(server, {
     },
     allowRequest: (req, callback) => {
         const origin = req.headers.origin;
-        const host = req.headers.host;
-        if (!isOriginAllowedForHost(origin, host)) {
+        const host = req.headers['x-forwarded-host'] || req.headers.host;
+        if (!isOriginAllowedForRequest(origin, req.headers)) {
             logSecurityEvent('SOCKET_CORS_BLOCKED', { ip: getClientIp(req), origin, host });
             return callback('Origin not allowed by CORS', false);
         }
@@ -128,7 +150,7 @@ app.use((req, res, next) => {
 app.use((req, res, next) => {
     const corsMiddleware = cors({
         origin: (origin, callback) => {
-            if (isOriginAllowedForHost(origin, req.headers.host)) {
+            if (isOriginAllowedForRequest(origin, req.headers)) {
                 return callback(null, true);
             }
             logSecurityEvent('HTTP_CORS_BLOCKED', {
