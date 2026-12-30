@@ -5,6 +5,8 @@
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
+    "start:mock": "node -e \"process.env.MOCK_MODE='true'; process.env.PORT=process.env.PORT||'3001'; process.env.WEBHOOK_SECRET=process.env.WEBHOOK_SECRET||'test_secret_local'; require('./server.js')\"",
+    "start:panel-nuevo": "node -e \"process.env.MOCK_MODE='true'; process.env.PORT=process.env.PORT||'3001'; process.env.PUBLIC_DIR='./ambiente_prueba/public'; process.env.WEBHOOK_SECRET='test_secret_local'; require('./server.js')\"",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

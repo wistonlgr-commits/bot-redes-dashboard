@@ -1441,11 +1441,15 @@
                         <label>Hora (Ej. 14:00 o 2:00 pm)</label>
                         <select id="f-hora" class="input-control">
                             <option value="">-- Sin asignar --</option>
-                            <option value="08:00:00">08:00 am (Presencial)</option>
-                            <option value="09:00:00">09:00 am (Presencial)</option>
-                            <option value="10:00:00">10:00 am (Presencial)</option>
-                            <option value="11:00:00">11:00 am (Presencial)</option>
-                            <option value="16:00:00">04:00 pm (Online L/J)</option>
+                            <option value="08:00:00">08:00 am (Presencial / Jornada)</option>
+                            <option value="09:00:00">09:00 am (Presencial / Jornada)</option>
+                            <option value="10:00:00">10:00 am (Presencial / Jornada)</option>
+                            <option value="11:00:00">11:00 am (Presencial / Jornada)</option>
+                            <option value="12:00:00">12:00 pm (Jornada Valencia)</option>
+                            <option value="13:00:00">01:00 pm (Jornada Valencia)</option>
+                            <option value="14:00:00">02:00 pm (Jornada Valencia)</option>
+                            <option value="15:00:00">03:00 pm (Jornada Valencia)</option>
+                            <option value="16:00:00">04:00 pm (Online L/J · Jornada)</option>
                             <option value="17:00:00">05:00 pm (Online L/J)</option>
                             <option value="TODO EL DIA">BLOQUEO: Todo el día</option>
                             <option value="TODA LA SEMANA">BLOQUEO: Toda la semana</option>
@@ -1574,10 +1578,80 @@
             }
         }
 
-        try {
-            socket = io();
-        } catch(e) {
-            console.warn("Socket.io no cargó aún");
+        // --- HELPER AUTENTICADO PARA API Y SOCKET.IO ---
+        let _socketRenderTimer = null;
+
+        async function getAccessToken() {
+            if (!supabaseClient) return '';
+            try {
+                const { data: { session } } = await supabaseClient.auth.getSession();
+                return session && session.access_token ? session.access_token : '';
+            } catch (e) {
+                return '';
+            }
+        }
+
+        async function apiFetch(url, options = {}) {
+            const token = await getAccessToken();
+            const headers = { ...(options.headers || {}) };
+            if (token) {
+                headers['Authorization'] = `Bearer ${token}`;
+            }
+            const res = await fetch(url, { ...options, headers });
+            if (res.status === 401 || res.status === 403) {
+                document.getElementById('auth-screen').style.display = 'flex';
+                document.getElementById('auth-screen').style.opacity = '1';
+            }
+            return res;
+        }
+
+        function connectAuthenticatedSocket(accessToken) {
+            if (!accessToken || typeof io !== 'function') return;
+            try {
+                if (socket) {
+                    if (socket.auth && socket.auth.token === accessToken && socket.connected) return;
+                    socket.disconnect();
+                }
+                socket = io({
+                    auth: { token: accessToken }
+                });
+                socket.on('actualizacion_completa', (data) => {
+                    if (supabaseClient) {
+                        localData = data;
+                        if (_socketRenderTimer) cancelAnimationFrame(_socketRenderTimer);
+                        _socketRenderTimer = requestAnimationFrame(() => {
+                            renderUI();
+                            updateSync('Sincronizado', true);
+                        });
+                    }
+                });
+                socket.on('bot_status_changed', (status) => {
+                    globalBotActive = status;
+                    renderGlobalBotBtn();
+                });
+                socket.on('bloqueos_actualizados', (bData) => {
+                    window.bloqueosData = bData;
+                    renderUI();
+                    renderBlockHistoryTable();
+                });
+                socket.on('bloqueo_creado', (bItem) => {
+                    if (!window.bloqueosData) window.bloqueosData = [];
+                    if (!window.bloqueosData.some(b => b.id == bItem.id)) {
+                        window.bloqueosData.unshift(bItem);
+                        renderUI();
+                        renderBlockHistoryTable();
+                    }
+                });
+                socket.on('bloqueo_eliminado', (delId) => {
+                    if (window.bloqueosData) {
+                        window.bloqueosData = window.bloqueosData.filter(b => b.id != delId);
+                        renderUI();
+                        renderBlockHistoryTable();
+                    }
+                });
+            } catch (e) {
+                console.warn("No se pudo iniciar Socket.io autenticado:", e);
+            }
         }
 
         // Obtener config del servidor e inicializar
@@ -1589,11 +1663,15 @@
                 if(config.SUPABASE_URL && config.SUPABASE_ANON_KEY) {
                     supabaseClient = window.supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
                     
-                    // Escuchar cuando el usuario entra usando el link de recuperar clave
+                    // Escuchar cambios de sesión y refresco de token
                     supabaseClient.auth.onAuthStateChange((event, session) => {
                         if (event === 'PASSWORD_RECOVERY') {
                             document.getElementById('auth-screen').style.display = 'none';
                             document.getElementById('recovery-modal').style.display = 'flex';
+                        } else if ((event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') && session && session.access_token) {
+                            connectAuthenticatedSocket(session.access_token);
+                        } else if (event === 'SIGNED_OUT') {
+                            if (socket) { socket.disconnect(); socket = null; }
                         }
                     });
 
@@ -1609,11 +1687,13 @@
         // --- AUTENTICACIÓN ---
         async function checkSession() {
             const { data: { session } } = await supabaseClient.auth.getSession();
-            if (session) {
+            if (session && session.access_token) {
                 document.getElementById('auth-screen').style.opacity = '0';
                 setTimeout(() => document.getElementById('auth-screen').style.display = 'none', 500);
+                connectAuthenticatedSocket(session.access_token);
                 loadDashboardData();
             } else {
+                if (socket) { socket.disconnect(); socket = null; }
                 document.getElementById('auth-screen').style.display = 'flex';
                 document.getElementById('auth-screen').style.opacity = '1';
             }
@@ -1622,6 +1702,7 @@
 
 
         async function logout() {
+            if (socket) { socket.disconnect(); socket = null; }
             await supabaseClient.auth.signOut();
             window.location.reload();
         }
@@ -1702,7 +1783,7 @@
                 msg.style.color = 'var(--text-muted)';
                 msg.innerText = 'Guardando...';
                 
-                const res = await fetch('/api/bot-config', {
+                const res = await apiFetch('/api/bot-config', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ 
@@ -1777,11 +1858,10 @@
 
         // --- CARGA DE DATOS Y RENDERIZADO ---
         async function loadDashboardData() {
-            // Cargar datos por API (pasando token)
+            // Cargar datos por API (pasando token en todas las rutas)
             try {
-                const { data: { session } } = await supabaseClient.auth.getSession();
                 // Obtener estado global del bot y config general
-                const botRes = await fetch('/api/bot-config-global');
+                const botRes = await apiFetch('/api/bot-config-global');
                 window.botDataGlobal = await botRes.json();
                 globalBotActive = window.botDataGlobal.active;
                 renderGlobalBotBtn();
@@ -1801,7 +1881,7 @@
                 }
 
                 // Obtener pacientes
-                const res = await fetch('/api/data', { headers: { 'Authorization': `Bearer ${session.access_token}` } });
+                const res = await apiFetch('/api/data');
                 const jsonRes = await res.json();
                 
                 if (jsonRes.error) {
@@ -1812,7 +1892,7 @@
                 
                 localData = jsonRes;
                 try {
-                    const resB = await fetch('/api/bloqueos');
+                    const resB = await apiFetch('/api/bloqueos');
                     if (resB.ok) window.bloqueosData = await resB.json();
                 } catch(eb) { console.error("Error cargando bloqueos:", eb); }
                 renderUI();
@@ -1827,49 +1907,6 @@
             const badge = document.getElementById('sync-status');
             badge.innerHTML = isGood ? `<i class="fa-solid fa-circle-check"></i> ${text}` : `<i class="fa-solid fa-triangle-exclamation"></i> ${text}`;
             if(isGood) badge.classList.add('active'); else badge.classList.remove('active');
-        }
-
-        // Sockets para tiempo real (con debounce para evitar renders excesivos)
-        let _socketRenderTimer = null;
-        if (socket) {
-            socket.on('actualizacion_completa', (data) => {
-                if (supabaseClient) { // solo si está auth
-                    localData = data;
-                    if (_socketRenderTimer) cancelAnimationFrame(_socketRenderTimer);
-                    _socketRenderTimer = requestAnimationFrame(() => {
-                        renderUI();
-                        updateSync('Sincronizado', true);
-                    });
-                }
-            });
-            
-            socket.on('bot_status_changed', (status) => {
-                globalBotActive = status;
-                renderGlobalBotBtn();
-            });
-
-            socket.on('bloqueos_actualizados', (bData) => {
-                window.bloqueosData = bData;
-                renderUI();
-                renderBlockHistoryTable();
-            });
-
-            socket.on('bloqueo_creado', (bItem) => {
-                if (!window.bloqueosData) window.bloqueosData = [];
-                if (!window.bloqueosData.some(b => b.id == bItem.id)) {
-                    window.bloqueosData.unshift(bItem);
-                    renderUI();
-                    renderBlockHistoryTable();
-                }
-            });
-
-            socket.on('bloqueo_eliminado', (delId) => {
-                if (window.bloqueosData) {
-                    window.bloqueosData = window.bloqueosData.filter(b => b.id != delId);
-                    renderUI();
-                    renderBlockHistoryTable();
-                }
-            });
         }
 
         // --- RENDERIZADO (CALENDARIO Y TABLAS) ---
@@ -2529,7 +2566,7 @@
             const btn = ev && ev.currentTarget ? ev.currentTarget : null;
             if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>'; }
             try {
-                const res = await fetch('/api/update', {
+                const res = await apiFetch('/api/update', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ id, requiere_asistencia_humana: '' })
@@ -4074,7 +4111,7 @@
         async function toggleGlobalBot() {
             try {
                 const newState = !globalBotActive;
-                await fetch('/api/toggle-bot', {
+                await apiFetch('/api/toggle-bot', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ active: newState })
@@ -4237,7 +4274,7 @@
                 tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 20px; color: var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Cargando historial...</td></tr>';
             }
             try {
-                const res = await fetch('/api/bloqueos');
+                const res = await apiFetch('/api/bloqueos');
                 if (res.ok) {
                     window.bloqueosData = await res.json();
                 }
@@ -4282,7 +4319,7 @@
             if (!confirm("¿Seguro que deseas eliminar este bloqueo de la agenda?")) return;
             try {
                 updateSync('Eliminando bloqueo...', true);
-                const res = await fetch(`/api/bloqueos/${id}`, { method: 'DELETE' });
+                const res = await apiFetch(`/api/bloqueos/${id}`, { method: 'DELETE' });
                 if (!res.ok) throw new Error("Error al eliminar el bloqueo");
                 window.bloqueosData = (window.bloqueosData || []).filter(b => b.id != id);
                 renderUI();
@@ -4349,7 +4386,7 @@
 
             try {
                 for (let data of blocksData) {
-                    const res = await fetch('/api/bloqueos', {
+                    const res = await apiFetch('/api/bloqueos', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(data)
@@ -4363,7 +4400,7 @@
                 updateSync('Bloqueo guardado', true);
                 
                 // Refrescar bloqueos
-                const resB = await fetch('/api/bloqueos');
+                const resB = await apiFetch('/api/bloqueos');
                 if (resB.ok) {
                     window.bloqueosData = await resB.json();
                 }
@@ -4550,13 +4587,28 @@
             const endpoint = data.id ? '/api/update' : '/api/add';
             try {
                 updateSync('Guardando...', true);
-                const res = await fetch(endpoint, {
+                let res = await apiFetch(endpoint, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(data)
                 });
                 
-                const resData = await res.json();
+                let resData = await res.json();
+
+                // Si el servidor detecta choque de horario o bloqueo (409), avisar y pedir confirmación explícita
+                if (res.status === 409 && resData && resData.conflict) {
+                    const confirmarSobrecupo = confirm(`⚠️ Conflicto de agenda detectado:\n${resData.error}\n\n¿Deseas guardar esta cita de todas formas en ese mismo horario?`);
+                    if (!confirmarSobrecupo) {
+                        updateSync('Sincronizado', true);
+                        return;
+                    }
+                    res = await apiFetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ...data, force_overlap: true })
+                    });
+                    resData = await res.json();
+                }
                 
                 if(!res.ok || !resData.success) {
                     throw new Error(resData.error || "Error al comunicarse con la base de datos");
@@ -4574,7 +4626,7 @@
             if (!id) return closeModal();
             if (confirm("¿Eliminar permanentemente este expediente?")) {
                 try {
-                    await fetch('/api/delete', {
+                    await apiFetch('/api/delete', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ id })
@@ -4617,7 +4669,7 @@
 
             try {
                 updateSync('Procesando...', true);
-                const res = await fetch('/api/bulk-action', {
+                const res = await apiFetch('/api/bulk-action', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ids: selected, action: action })

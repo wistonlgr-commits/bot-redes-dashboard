@@ -1,3 +1,10 @@
-node_modules
+node_modules/
 .env
 .DS_Store
+.git
+.vscode
+npm-debug.log
+exportaciones/
+*.zip
+.agents/
+ambiente_prueba/
